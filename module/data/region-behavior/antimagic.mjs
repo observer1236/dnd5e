@@ -23,9 +23,9 @@ export default class AntimagicRegionBehaviorType extends ApplyActiveEffect5eRegi
   /* -------------------------------------------- */
 
   /** @override */
-  async _getEffectsToCreate(actor, effects) {
+  async _getEffectsToCreate(actor, effects, token) {
     const effect = await ActiveEffect.implementation.fromStatusEffect("antimagic");
-    effect.updateSource({ origin: this.behavior.uuid });
+    effect.updateSource({ origin: this.behavior.uuid, "flags.dnd5e.regionToken": token.id });
     return [effect];
   }
 }

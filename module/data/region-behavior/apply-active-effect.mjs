@@ -63,7 +63,7 @@ export default class ApplyActiveEffect5eRegionBehaviorType extends foundry.data.
     if ( !actor || !this._evaluateConditions(token) ) return;
     const resumeMovement = movement ? token.pauseMovement() : undefined;
     const effects = this.effects ? await Promise.all(this.effects.map(fromUuid)) : [];
-    const toCreate = await this._getEffectsToCreate(actor, effects);
+    const toCreate = await this._getEffectsToCreate(actor, effects, token);
     if ( toCreate.length ) await actor.createEmbeddedDocuments("ActiveEffect", toCreate);
     await resumeMovement?.();
   }
@@ -80,7 +80,7 @@ export default class ApplyActiveEffect5eRegionBehaviorType extends foundry.data.
     const { token, movement } = event.data;
     const actor = token.actor;
     if ( !actor ) return;
-    const toDelete = this.#getEffectsToDelete(actor);
+    const toDelete = this.#getEffectsToDelete(token);
     if ( !toDelete.length ) return;
     const resumeMovement = movement ? token.pauseMovement() : undefined;
     await actor.deleteEmbeddedDocuments("ActiveEffect", toDelete);
@@ -116,7 +116,7 @@ export default class ApplyActiveEffect5eRegionBehaviorType extends foundry.data.
     for ( const token of this.region.tokens ) {
       const actor = token.actor;
       if ( !actor ) continue;
-      const toDelete = this.#getEffectsToDelete(actor);
+      const toDelete = this.#getEffectsToDelete(token);
       if ( toDelete.length ) {
         operations.push({
           action: "delete",
@@ -126,7 +126,7 @@ export default class ApplyActiveEffect5eRegionBehaviorType extends foundry.data.
         });
       }
       if ( !this._evaluateConditions(token) ) continue;
-      const toCreate = await this._getEffectsToCreate(actor, effects);
+      const toCreate = await this._getEffectsToCreate(actor, effects, token);
       if ( toCreate.length ) {
         operations.push({
           action: "create",
@@ -145,16 +145,18 @@ export default class ApplyActiveEffect5eRegionBehaviorType extends foundry.data.
    * Get Active Effects that should be created for the Actor.
    * @param {Actor5e} actor                  The actor the Active Effects should be created for.
    * @param {ActiveEffect5e[]} effects       The effects the Active Effects are created from.
+   * @param {TokenDocument5e} token          The token that triggered the behavior.
    * @returns {Promise<ActiveEffectData[]>}  The data of Active Effects that should be created.
    * @protected
    */
-  async _getEffectsToCreate(actor, effects) {
+  async _getEffectsToCreate(actor, effects, token) {
     const origin = await fromUuid(this.region.getFlag("dnd5e", "activity"));
     const toCreate = [];
     for ( const effect of effects ) {
       if ( !effect ) continue;
       const data = effect.toObject();
       delete data._id;
+      foundry.utils.setProperty(data, "flags.dnd5e.regionToken", token.id);
       if ( effect.compendium ) {
         data._stats.duplicateSource = null;
         data._stats.compendiumSource = effect.uuid;
@@ -182,12 +184,15 @@ export default class ApplyActiveEffect5eRegionBehaviorType extends foundry.data.
 
   /**
    * Get Active Effects that should be deleted from the Actor.
-   * @param {Actor5e} actor  The actor the Active Effects should be deleted from.
+   * @param {TokenDocument5e} token  The token leaving the region.
    * @returns {string[]}     The IDs of Active Effects that should be deleted.
    */
-  #getEffectsToDelete(actor) {
-    return actor.effects.reduce((ids, effect) => {
-      if ( effect.origin === this.behavior.uuid ) ids.push(effect.id);
+  #getEffectsToDelete(token) {
+    return token.actor.effects.reduce((ids, effect) => {
+      if ( effect.origin !== this.behavior.uuid ) return ids;
+      // Effects created before the triggering token was recorded only have a behavior origin.
+      const source = effect.getFlag("dnd5e", "regionToken");
+      if ( !source || (source === token.id) ) ids.push(effect.id);
       return ids;
     }, []);
   }
